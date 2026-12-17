@@ -668,13 +668,26 @@ func NewRunConfig(files common.ProblemFiles, generateOutputFiles bool) (*RunConf
 			language = common.FileExtensionLanguage(ext[1:])
 		}
 
+		exampleInputCases, err := getExampleCaseSettingsForValidation(files, generateOutputFiles)
+		if err != nil {
+			return nil, err
+		}
+
+		inputValidatorCases := make(map[string]*common.LiteralCaseSettings, len(config.Input.Cases)+len(exampleInputCases))
+		for caseName, caseSettings := range config.Input.Cases {
+			inputValidatorCases[caseName] = caseSettings
+		}
+		for caseName, caseSettings := range exampleInputCases {
+			inputValidatorCases[caseName] = caseSettings
+		}
+
 		for _, params := range []struct {
 			reportType       string
 			cases            map[string]*common.LiteralCaseSettings
 			expectedSolution *common.SolutionSettings
 		}{
 			// Real test cases to validate
-			{"inputs", config.Input.Cases, nil},
+			{"inputs", inputValidatorCases, nil},
 			// Known invalid test cases
 			{"invalid-inputs", invalidInputCases, &common.SolutionSettings{Verdict: "WA"}},
 		} {
@@ -904,4 +917,41 @@ func getInvalidCaseSettingsForValidation(f common.ProblemFiles) []common.GroupSe
 	}
 
 	return caseWeightMapping.ToGroupSettings()
+}
+
+func getExampleCaseSettingsForValidation(
+	f common.ProblemFiles,
+	generateOutputFiles bool,
+) (map[string]*common.LiteralCaseSettings, error) {
+	exampleCases := make(map[string]*common.LiteralCaseSettings)
+	for _, filename := range f.Files() {
+		if !strings.HasPrefix(filename, "examples/") || !strings.HasSuffix(filename, ".in") {
+			continue
+		}
+
+		caseName := strings.TrimSuffix(filename, ".in")
+		caseSettings := &common.LiteralCaseSettings{Weight: big.NewRat(1, 1)}
+		var err error
+		if caseSettings.Input, err = f.GetStringContents(filename); err != nil {
+			return nil, errors.Wrapf(
+				err,
+				"failed to get example case information for %s %s",
+				f.String(),
+				caseName,
+			)
+		}
+		if !generateOutputFiles {
+			if caseSettings.ExpectedOutput, err = f.GetStringContents(caseName + ".out"); err != nil {
+				return nil, errors.Wrapf(
+					err,
+					"failed to get example case information for %s %s",
+					f.String(),
+					caseName,
+				)
+			}
+		}
+		exampleCases[caseName] = caseSettings
+	}
+
+	return exampleCases, nil
 }
